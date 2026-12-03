@@ -44,6 +44,7 @@ export class OrganizationsService {
   async findAll(userId: string) {
     return this.prisma.organization.findMany({
       where: {
+        deletedAt: null,
         members: {
           some: { userId },
         },
@@ -55,6 +56,7 @@ export class OrganizationsService {
     const org = await this.prisma.organization.findFirst({
       where: {
         id,
+        deletedAt: null,
         members: {
           some: { userId },
         },
