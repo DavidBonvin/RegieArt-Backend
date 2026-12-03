@@ -26,13 +26,15 @@ export class HttpExceptionFilter implements ExceptionFilter {
 
     const { message, details } = this.extractMessage(exception);
 
-    this.logger.error(
-      `${request.method} ${request.url} ${status} - ${message}`,
-      exception instanceof Error ? exception.stack : undefined,
-    );
+    const logMessage = `${request.method} ${request.url} ${status} - ${message}`;
 
+    // Client errors (4xx) are expected traffic: log them as warnings without a stack.
+    // Only server errors (5xx) deserve an error log with the stack trace.
     if (status >= 500) {
+      this.logger.error(logMessage, exception instanceof Error ? exception.stack : undefined);
       Sentry.captureException(exception);
+    } else {
+      this.logger.warn(logMessage);
     }
 
     const errorResponse: ErrorResponse = {
