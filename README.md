@@ -49,24 +49,24 @@ Before running `pnpm dev:api`, either:
 
 Fill in the 4 `STORAGE_*` variables in your `.env` with those values before step 6.
 
-### 3. Start infrastructure (PostgreSQL, Keycloak, Redis)
+### 3. Start the stack (PostgreSQL, Redis, Keycloak and the API)
 
 ```bash
 docker compose up -d
 ```
 
-This starts only the 3 infra containers (`postgres`, `redis`, `keycloak`). The `api` service is
-behind a Docker Compose profile and does **not** start here — the API runs locally in step 6
-with `pnpm dev:api` (hot reload). If you want the API fully dockerized instead, see
-[Running the API in Docker](#running-the-api-in-docker) below.
+This starts the 4 containers: `postgres`, `redis`, `keycloak` and `api`. The API image is built from
+[apps/api/Dockerfile](apps/api/Dockerfile) on the first run. Compose waits for PostgreSQL, Redis and
+Keycloak to be healthy before starting the API, and the API applies pending Prisma migrations at boot
+(see [apps/api/start.sh](apps/api/start.sh)).
 
-Wait ~30 seconds for Keycloak to finish importing the realm. You can check with:
+Keycloak takes ~20 seconds to import the realm and become healthy. You can follow it with:
 
 ```bash
 docker compose logs -f keycloak
 ```
 
-Ready when you see: `Keycloak 23.0 on /`
+Ready when `docker compose ps` shows `keycloak` as `(healthy)`.
 
 ### 4. Install dependencies
 
@@ -85,39 +85,42 @@ pnpm db:seed
 `pnpm db:seed` populates global catalogs the frontend depends on (e.g. `skill-categories`).
 It's safe to re-run — it upserts by name and won't duplicate rows.
 
-### 6. Start the API
+### 6. (Optional) Run the API locally with hot reload
+
+The API is already running in the `regieart-api` container. To develop with hot reload instead,
+stop that container first, because both use the same host port:
 
 ```bash
+docker compose stop api
 pnpm dev:api
 ```
 
-The API will be available at: **http://localhost:3000/api/v1** (global prefix `api/v1`).
+Local development uses the `PORT` from your `.env`. To return to the container, run
+`docker compose up -d api`.
 
 ---
 
-## Running the API in Docker
+## Rebuilding the API container
 
-Instead of `pnpm dev:api`, you can run the API itself as a Docker container using the
-`docker-api` profile:
+After changing API code, rebuild the image and restart the container:
 
 ```bash
-docker compose --profile docker-api up -d api
+docker compose up -d --build api
 ```
-
-This builds and runs the API in Docker, published on **http://localhost:3005/api/v1** (not 3000).
-Only use this if you intentionally need the API containerized — for normal local development,
-`pnpm dev:api` on port 3000 is the default and what the frontend `.env.example` expects.
 
 ---
 
 ## Services
 
-| Service    | URL                       | Credentials          |
-|------------|---------------------------|----------------------|
-| API        | http://localhost:3000/api/v1 | —                 |
-| Keycloak   | http://localhost:8090     | admin / admin        |
-| PostgreSQL | localhost:5433            | postgres / postgres  |
-| Redis      | localhost:6379            | —                    |
+| Service    | URL                          | Credentials          |
+|------------|------------------------------|----------------------|
+| API        | http://localhost:3005/api/v1 | —                    |
+| Keycloak   | http://localhost:8090        | admin / admin        |
+| PostgreSQL | localhost:5433               | postgres / postgres  |
+| Redis      | localhost:6379               | —                    |
+
+The API host port is `3005` in [docker-compose.yml](docker-compose.yml) (`3005:3000`). The container
+listens on 3000 internally.
 
 ---
 
