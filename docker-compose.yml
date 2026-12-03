@@ -1,5 +1,6 @@
-version: '3.8'
-
+# Stack completo de RegieArt: postgres, keycloak, redis y api.
+# Variables como KEYCLOAK_ADMIN_PASSWORD se leen del .env de la raiz (interpolacion de Compose).
+#
 # 'regiart' is the shared network used by the frontend repo (fronted-regieArt)
 # to reach these infra containers by hostname. Create it once with:
 #   docker network create regiart
@@ -37,12 +38,15 @@ services:
     restart: unless-stopped
     command: start-dev --import-realm
     environment:
-      KEYCLOAK_ADMIN: admin
-      KEYCLOAK_ADMIN_PASSWORD: admin
+      KEYCLOAK_ADMIN: ${KEYCLOAK_ADMIN_USER:-admin}
+      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
       KC_DB: postgres
       KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
       KC_DB_USERNAME: postgres
       KC_DB_PASSWORD: postgres
+      # Hostname que Keycloak escribe como 'iss' en los tokens. Debe ser la IP LAN
+      # para que el movil fisico (fuera de localhost) reciba tokens validos.
+      KC_HOSTNAME: ${HOST_IP:?Define HOST_IP en el .env de la raiz}
       KC_HOSTNAME_STRICT: 'false'
       KC_HTTP_ENABLED: 'true'
     volumes:
@@ -53,6 +57,18 @@ services:
     networks:
       - default
       - regiart
+    # La imagen no trae curl ni wget, asi que se usa bash (/dev/tcp) para pedir
+    # el realm por HTTP y comprobar que responde 200. Keycloak tarda ~20 s en arrancar.
+    healthcheck:
+      test:
+        - 'CMD'
+        - 'bash'
+        - '-c'
+        - "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /realms/regieart HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3 && read -r status <&3 && [[ \"$$status\" == *' 200 '* ]]"
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
     depends_on:
       postgres:
         condition: service_healthy
@@ -74,11 +90,11 @@ services:
       retries: 5
 
   # ─── API (NestJS) ──────────────────────────────────────────
-  # Optional: only needed if you want the API fully dockerized instead of
-  # running it locally with `pnpm dev:api`. Start it explicitly with:
-  #   docker compose --profile docker-api up -d api
+  # Se construye desde apps/api/Dockerfile (multi-stage). Tras cambiar codigo:
+  #   docker compose up -d --build api
+  # Para desarrollo con hot reload sigue existiendo `pnpm dev:api` en local,
+  # pero no a la vez que este contenedor (ambos usan el puerto 3005).
   api:
-    profiles: ['docker-api']
     build:
       context: .
       dockerfile: apps/api/Dockerfile
@@ -89,21 +105,23 @@ services:
       - regiart
     environment:
       NODE_ENV: development
+      # Puerto interno del contenedor. Va fijo a 3000 aunque el .env tenga PORT=3005,
+      # porque el mapeo '3005:3000' depende de ello.
       PORT: 3000
-      # Use docker service names instead of localhost
+      # Dentro de la red Docker se usa el nombre del servicio, no localhost
       DATABASE_URL: postgresql://postgres:postgres@postgres:5432/regieart?schema=public
       KEYCLOAK_URL: http://keycloak:8080
-      # The browser receives tokens whose issuer uses the host-published URL.
+      # Must match KC_HOSTNAME of the keycloak service (the 'iss' claim of the tokens).
       # The API reaches the same Keycloak instance through the Docker network.
-      KEYCLOAK_ISSUER: http://localhost:8090
+      KEYCLOAK_ISSUER: http://${HOST_IP:?Define HOST_IP en el .env de la raiz}:8090
       KEYCLOAK_JWKS_URL: http://keycloak:8080
       KEYCLOAK_REALM: regieart
       KEYCLOAK_CLIENT_ID: regieart-api
       KEYCLOAK_CLIENT_SECRET: ${KEYCLOAK_CLIENT_SECRET:-change-me-in-production}
-      KEYCLOAK_ADMIN_USER: admin
-      KEYCLOAK_ADMIN_PASSWORD: admin
+      KEYCLOAK_ADMIN_USER: ${KEYCLOAK_ADMIN_USER:-admin}
+      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
       REDIS_URL: redis://redis:6379
-      CORS_ORIGINS: http://localhost:3001,http://localhost:3002,http://localhost:5173,http://localhost:8081
+      CORS_ORIGINS: http://localhost:3001,http://localhost:3002,http://localhost:5173,http://localhost:8081,http://${HOST_IP:?Define HOST_IP en el .env de la raiz}:5173,http://${HOST_IP}:8081
       RESEND_API_KEY: ${RESEND_API_KEY:-}
       EMAIL_FROM: ${EMAIL_FROM:-RegieArt <noreply@regieart.com>}
       APP_URL: ${APP_URL:-http://localhost:3001}
@@ -119,7 +137,7 @@ services:
       redis:
         condition: service_healthy
       keycloak:
-        condition: service_started
+        condition: service_healthy
 
 volumes:
   postgres_data:
