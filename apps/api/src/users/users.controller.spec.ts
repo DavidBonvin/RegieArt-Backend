@@ -17,6 +17,7 @@ describe('UsersController', () => {
     keycloakId: 'kc-id',
     email: 'test@example.com',
     displayName: 'Test User',
+    platformRoles: [],
   };
 
   beforeEach(async () => {
