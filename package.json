@@ -8,7 +8,7 @@
     "test:api": "pnpm --filter api test",
     "test:api:cov": "pnpm --filter api test:cov",
     "db:generate": "pnpm --filter @regieart/database prisma:generate",
-    "db:migrate": "pnpm --filter @regieart/database prisma:migrate",
+    "db:migrate": "pnpm --filter @regieart/database prisma:migrate:prod",
     "db:studio": "pnpm --filter @regieart/database prisma:studio",
     "db:seed": "pnpm --filter @regieart/database prisma:seed",
     "docker:up": "docker-compose up -d",
