@@ -4,10 +4,10 @@
 #
 # Estrategia:
 #   1. Intentar `prisma migrate deploy`.
-#   2. Si falla con P3009 (migración fallida bloqueando la DB),
-#      extraer los nombres de las migraciones fallidas del output,
-#      marcarlas como "rolled-back" con `prisma migrate resolve`,
-#      y reintentar el deploy.
+#   2. Si falla con P3009 (migración fallida bloqueando la DB) y
+#      NODE_ENV=production, extraer los nombres de las migraciones fallidas
+#      del output, marcarlas como "rolled-back" con `prisma migrate resolve`,
+#      y reintentar el deploy. En otros entornos se para para revisarla a mano.
 #   3. Si falla por cualquier otra razón, salir con error.
 #   4. Arrancar el servidor Node.js.
 #
@@ -30,6 +30,12 @@ echo "$DEPLOY_OUTPUT"
 if [ $DEPLOY_EXIT -ne 0 ]; then
   # Verificar si el error es P3009 (migración fallida bloqueando)
   if echo "$DEPLOY_OUTPUT" | grep -q "P3009"; then
+    if [ "$NODE_ENV" != "production" ]; then
+      echo "[start.sh] ERROR: failed migration detected (P3009) in NODE_ENV=${NODE_ENV:-unset}."
+      echo "[start.sh] Auto-resolve only runs in production. Revisa la migración y resuélvela a mano."
+      exit $DEPLOY_EXIT
+    fi
+
     echo "[start.sh] WARNING: Found failed migration(s) — resolving automatically..."
 
     # Extraer nombres de migraciones fallidas desde el output de Prisma
